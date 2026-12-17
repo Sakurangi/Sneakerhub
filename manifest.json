@@ -1,0 +1,21 @@
+{
+  "name": "SneakerHub สนีกเกอร์ ฮับ",
+  "short_name": "SneakerHub",
+  "description": "แอปพลิเคชันตลาดรองเท้า ค้นหา เลือกไซส์ เช็กสต็อก และสั่งซื้อได้รวดเร็ว",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%230f172a'/%3E%3Cpath d='M34 120c0-8 6-14 14-16l26-12 18-29c3-4 8-3 10 2l8 24 33 12c9 3 15 10 15 18v10c0 5-4 8-8 8H42c-4 0-8-3-8-8v-9z' fill='%2310b981'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f172a'/%3E%3Cpath d='M90 320c0-22 16-38 38-44l70-32 48-78c8-11 22-8 27 5l21 64 88 32c24 8 40 27 40 48v27c0 13-11 22-22 22H112c-11 0-22-9-22-22v-22z' fill='%2310b981'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

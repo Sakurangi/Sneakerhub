@@ -77,7 +77,7 @@
     if (!key) return IMAGE_MAP.panda;
     const s = String(key);
     if (s.startsWith('data:image/') || s.startsWith('http://') || s.startsWith('https://')) return s;
-    return getImageUrl(s);
+    return IMAGE_MAP[s] || IMAGE_MAP.panda;
   }
 
   function compressImageFile(file, maxSize = 600, quality = 0.78) {
@@ -887,6 +887,7 @@
         currentSession = data.session;
         ownerSession = data.session;
         state.role = 'owner';
+        state.ownerTab = 'dashboard';
         saveState();
         closeModal();
         showToast('เข้าสู่ระบบเจ้าของร้านสำเร็จ');
@@ -922,31 +923,6 @@
     const nav = document.getElementById('bottom-nav');
     renderDbStatusPill();
 
-    if (APP_MODE === 'owner') {
-      state.role = 'owner';
-      renderHeaderAndNav();
-      if (!ownerSession) {
-        const nav = document.getElementById('bottom-nav');
-        if (nav) nav.innerHTML = '';
-        main.innerHTML = `
-          <div class="bg-white rounded-3xl border border-slate-200/80 p-6 mt-6 shadow-sm text-center">
-            <img src="./assets/logo.png" alt="SneakerHub" class="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 border border-slate-200 shadow-sm" />
-            <h2 class="text-base font-extrabold text-slate-900">ระบบหลังบ้านเจ้าของร้าน</h2>
-            <p class="text-xs text-slate-500 mt-1 mb-4">กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าของร้านเพื่อจัดการคลังสินค้าและออเดอร์</p>
-            <button type="button" id="owner-gate-login-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 transition">
-              <i data-lucide="shield-lock" class="w-4 h-4"></i>
-              <span>เข้าสู่ระบบเจ้าของร้าน</span>
-            </button>
-          </div>
-        `;
-        document.getElementById('owner-gate-login-btn')?.addEventListener('click', openOwnerLoginModal);
-        refreshIcons();
-        return;
-      }
-    } else {
-      state.role = 'customer';
-      renderHeaderAndNav();
-    }
     if (state.role === 'customer') {
       const accBtn = document.getElementById('btn-account');
       const accLbl = document.getElementById('btn-account-label');
@@ -2425,11 +2401,42 @@
   // ----------------- MAIN RENDER -----------------
   function render() {
     destroyChart();
-    renderHeaderAndNav();
     const main = document.getElementById('main-content');
     if (!main) return;
     main.scrollTop = 0;
-    if (state.role === 'customer') {
+
+    if (APP_MODE === 'owner') {
+      state.role = 'owner';
+      renderHeaderAndNav();
+      if (!ownerSession) {
+        const nav = document.getElementById('bottom-nav');
+        if (nav) nav.innerHTML = '';
+        main.innerHTML = `
+          <div class="bg-white rounded-3xl border border-slate-200/80 p-6 mt-6 shadow-sm text-center">
+            <img src="./assets/logo.png" alt="SneakerHub" class="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 border border-slate-200 shadow-sm" />
+            <h2 class="text-base font-extrabold text-slate-900">ระบบหลังบ้านเจ้าของร้าน</h2>
+            <p class="text-xs text-slate-500 mt-1 mb-4">กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าของร้านเพื่อจัดการคลังสินค้าและออเดอร์</p>
+            <button type="button" id="owner-gate-login-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 transition">
+              <i data-lucide="shield-lock" class="w-4 h-4"></i>
+              <span>เข้าสู่ระบบเจ้าของร้าน</span>
+            </button>
+          </div>
+        `;
+        document.getElementById('owner-gate-login-btn')?.addEventListener('click', openOwnerLoginModal);
+        refreshIcons();
+        return;
+      }
+      if (state.ownerTab === 'dashboard') renderOwnerDashboard(main);
+      else if (state.ownerTab === 'inventory') renderOwnerInventory(main);
+      else renderOwnerOrders(main);
+      refreshIcons();
+      return;
+    }
+
+    // Customer mode (index.html)
+    state.role = 'customer';
+    renderHeaderAndNav();
+    if (true) {
       if (state.customerTab === 'shop') renderCustomerShop(main);
       else if (state.customerTab === 'cart') renderCustomerCart(main);
       else renderCustomerOrders(main);

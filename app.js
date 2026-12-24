@@ -73,6 +73,44 @@
     mocha: './assets/mocha.jpg',
   };
 
+  function getImageUrl(key) {
+    if (!key) return IMAGE_MAP.panda;
+    const s = String(key);
+    if (s.startsWith('data:image/') || s.startsWith('http://') || s.startsWith('https://')) return s;
+    return getImageUrl(s);
+  }
+
+  function compressImageFile(file, maxSize = 600, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่ถูกต้อง'));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxSize || h > maxSize) {
+            if (w >= h) { h = Math.round((h * maxSize) / w); w = maxSize; }
+            else { w = Math.round((w * maxSize) / h); h = maxSize; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const APP_MODE = window.SNEAKERHUB_MODE === 'owner' || location.hash === '#owner' ? 'owner' : 'customer';
+
   const STATUS_META = {
     pending: { label: 'รอดำเนินการ', badge: 'bg-amber-100 text-amber-800', dot: 'bg-amber-500', step: 1 },
     preparing: { label: 'กำลังจัดเตรียม', badge: 'bg-blue-100 text-blue-800', dot: 'bg-blue-500', step: 2 },
@@ -880,15 +918,33 @@
   }
 
   function renderHeaderAndNav() {
-    const roleCustomer = document.getElementById('role-customer');
-    const roleOwner = document.getElementById('role-owner');
     const subtitle = document.getElementById('header-subtitle');
     const nav = document.getElementById('bottom-nav');
     renderDbStatusPill();
 
-    if (state.role === 'owner' && !ownerSession) {
+    if (APP_MODE === 'owner') {
+      state.role = 'owner';
+      renderHeaderAndNav();
+      if (!ownerSession) {
+        const nav = document.getElementById('bottom-nav');
+        if (nav) nav.innerHTML = '';
+        main.innerHTML = `
+          <div class="bg-white rounded-3xl border border-slate-200/80 p-6 mt-6 shadow-sm text-center">
+            <img src="./assets/logo.png" alt="SneakerHub" class="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 border border-slate-200 shadow-sm" />
+            <h2 class="text-base font-extrabold text-slate-900">ระบบหลังบ้านเจ้าของร้าน</h2>
+            <p class="text-xs text-slate-500 mt-1 mb-4">กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าของร้านเพื่อจัดการคลังสินค้าและออเดอร์</p>
+            <button type="button" id="owner-gate-login-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 transition">
+              <i data-lucide="shield-lock" class="w-4 h-4"></i>
+              <span>เข้าสู่ระบบเจ้าของร้าน</span>
+            </button>
+          </div>
+        `;
+        document.getElementById('owner-gate-login-btn')?.addEventListener('click', openOwnerLoginModal);
+        refreshIcons();
+        return;
+      }
+    } else {
       state.role = 'customer';
-      saveState();
       renderHeaderAndNav();
     }
     if (state.role === 'customer') {
@@ -904,8 +960,6 @@
           accLbl.textContent = 'เข้าสู่ระบบ';
         }
       }
-      roleCustomer.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-white text-slate-900 shadow-sm';
-      roleOwner.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-500';
       subtitle.textContent = 'สนีกเกอร์ ฮับ • โหมดลูกค้า';
 
       const cartCount = getCartCount();
@@ -935,8 +989,6 @@
         });
       });
     } else {
-      roleOwner.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-indigo-600 text-white shadow-sm';
-      roleCustomer.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-500';
       subtitle.textContent = 'สนีกเกอร์ ฮับ • โหมดเจ้าของร้าน';
 
       const pendingCount = getPendingOrderCount();
@@ -1064,7 +1116,7 @@
                       : `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[9px] font-bold">พร้อมส่ง ${totalStock}</span>`;
                   return `<button type="button" data-open-product="${escapeHtml(p.id)}" class="group text-left bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
                     <div class="relative aspect-square bg-slate-100 overflow-hidden">
-                      <img src="${IMAGE_MAP[p.imageKey] || IMAGE_MAP.panda}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                      <img src="${getImageUrl(p.imageKey)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
                       <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-white/90 backdrop-blur-sm text-slate-700 text-[9px] font-bold shadow-sm">${escapeHtml(p.category)}</span>
                     </div>
                     <div class="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
@@ -1148,136 +1200,159 @@
     let selectedSize = SIZES.find((sz) => (Number(product.stock[sz]) || 0) > 0) || null;
     let qty = 1;
 
-    function renderSheet() {
+    // Render modal ONCE (never re-call openModal on size/qty tap -> zero bounce!)
+    openModal(`
+      <div class="relative">
+        <div class="aspect-[16/10] bg-slate-100 relative overflow-hidden">
+          <img src="${getImageUrl(product.imageKey)}" alt="${escapeHtml(product.name)}" class="w-full h-full object-cover" />
+          <button type="button" data-close-modal class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm text-slate-800 flex items-center justify-center shadow">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+          <span class="absolute bottom-3 left-3 px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[10px] font-bold">${escapeHtml(product.category)}</span>
+        </div>
+        <div class="p-4 overflow-y-auto max-h-[55dvh]">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-[11px] font-bold text-slate-400 uppercase">${escapeHtml(product.brand)}</p>
+              <h3 class="text-base font-extrabold text-slate-900 leading-tight">${escapeHtml(product.name)}</h3>
+            </div>
+            <p class="text-lg font-extrabold text-emerald-600 shrink-0">${formatTHB(product.price)}</p>
+          </div>
+          <p class="text-xs text-slate-600 mt-2 leading-relaxed">${escapeHtml(product.description)}</p>
+
+          <div class="mt-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-900">เลือกไซส์ (EU) & ดูสต็อกคงเหลือ</span>
+              <span id="pm-stock-label" class="text-[11px] font-bold text-emerald-600"></span>
+            </div>
+            <div class="grid grid-cols-4 gap-2" id="pm-size-grid">
+              ${SIZES.map((sz) => {
+                const sQty = Number(product.stock[sz]) || 0;
+                const disabled = sQty === 0;
+                return `<button type="button" data-pick-size="${sz}" ${disabled ? 'disabled' : ''} class="py-2 px-1 rounded-xl border text-center transition-colors duration-150">
+                  <div class="text-xs font-bold leading-tight">${sz}</div>
+                  <div data-size-sub="${sz}" class="text-[9px] mt-0.5 font-semibold">${disabled ? 'หมด' : `เหลือ ${sQty}`}</div>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div id="pm-qty-row" class="mt-4 flex items-center justify-between bg-slate-50 rounded-2xl p-3 border border-slate-200/70 ${!selectedSize ? 'hidden' : ''}">
+            <span class="text-xs font-bold text-slate-700">จำนวน</span>
+            <div class="flex items-center gap-3">
+              <button type="button" id="modal-qty-minus" class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100 active:scale-95 transition">
+                <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+              </button>
+              <span id="pm-qty-val" class="text-sm font-extrabold w-5 text-center">${qty}</span>
+              <button type="button" id="modal-qty-plus" class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100 active:scale-95 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" id="modal-add-to-cart" ${!selectedSize ? 'disabled' : ''} class="mt-4 w-full py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition">
+            <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+            <span id="pm-add-text"></span>
+          </button>
+        </div>
+      </div>
+    `);
+
+    function updateSheetUI() {
       const maxStock = selectedSize ? Number(product.stock[selectedSize]) || 0 : 0;
       if (qty > maxStock && maxStock > 0) qty = maxStock;
       if (maxStock === 0) qty = 1;
 
-      openModal(`
-        <div class="relative">
-          <div class="aspect-[16/10] bg-slate-100 relative overflow-hidden">
-            <img src="${IMAGE_MAP[product.imageKey] || IMAGE_MAP.panda}" alt="${escapeHtml(product.name)}" class="w-full h-full object-cover" />
-            <button type="button" data-close-modal class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm text-slate-800 flex items-center justify-center shadow">
-              <i data-lucide="x" class="w-4 h-4"></i>
-            </button>
-            <span class="absolute bottom-3 left-3 px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[10px] font-bold">${escapeHtml(product.category)}</span>
-          </div>
-          <div class="p-4 overflow-y-auto max-h-[55dvh]">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="text-[11px] font-bold text-slate-400 uppercase">${escapeHtml(product.brand)}</p>
-                <h3 class="text-base font-extrabold text-slate-900 leading-tight">${escapeHtml(product.name)}</h3>
-              </div>
-              <p class="text-lg font-extrabold text-emerald-600 shrink-0">${formatTHB(product.price)}</p>
-            </div>
-            <p class="text-xs text-slate-600 mt-2 leading-relaxed">${escapeHtml(product.description)}</p>
-
-            <div class="mt-4">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-bold text-slate-900">เลือกไซส์ (EU) & ดูสต็อกคงเหลือ</span>
-                ${selectedSize ? `<span class="text-[11px] font-bold ${maxStock <= 2 ? 'text-amber-600' : 'text-emerald-600'}">ไซส์ ${selectedSize} เหลือ ${maxStock} คู่</span>` : '<span class="text-[11px] font-bold text-rose-600">สินค้าหมดทุกไซส์</span>'}
-              </div>
-              <div class="grid grid-cols-4 gap-2">
-                ${SIZES.map((sz) => {
-                  const sQty = Number(product.stock[sz]) || 0;
-                  const isSel = selectedSize === sz;
-                  const disabled = sQty === 0;
-                  return `<button type="button" data-pick-size="${sz}" ${disabled ? 'disabled' : ''} class="py-2 px-1 rounded-xl border text-center transition ${
-                    disabled
-                      ? 'bg-slate-50 border-slate-200 text-slate-300 cursor-not-allowed line-through'
-                      : isSel
-                      ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
-                      : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
-                  }">
-                    <div class="text-xs font-bold leading-tight">${sz}</div>
-                    <div class="text-[9px] mt-0.5 font-semibold ${disabled ? 'text-slate-300' : isSel ? 'text-emerald-300' : sQty <= 2 ? 'text-amber-600' : 'text-slate-400'}">
-                      ${disabled ? 'หมด' : `เหลือ ${sQty}`}
-                    </div>
-                  </button>`;
-                }).join('')}
-              </div>
-            </div>
-
-            ${
-              selectedSize
-                ? `<div class="mt-4 flex items-center justify-between bg-slate-50 rounded-2xl p-3 border border-slate-200/70">
-                    <span class="text-xs font-bold text-slate-700">จำนวน</span>
-                    <div class="flex items-center gap-3">
-                      <button type="button" id="modal-qty-minus" class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100">
-                        <i data-lucide="minus" class="w-3.5 h-3.5"></i>
-                      </button>
-                      <span class="text-sm font-extrabold w-5 text-center">${qty}</span>
-                      <button type="button" id="modal-qty-plus" class="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 font-bold hover:bg-slate-100">
-                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                      </button>
-                    </div>
-                  </div>`
-                : ''
-            }
-
-            <button type="button" id="modal-add-to-cart" ${!selectedSize ? 'disabled' : ''} class="mt-4 w-full py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition ${
-              !selectedSize
-                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                : 'bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-900/15'
-            }">
-              <i data-lucide="shopping-bag" class="w-4 h-4"></i>
-              <span>${selectedSize ? `เพิ่มลงตะกร้า • ${formatTHB(product.price * qty)}` : 'สินค้าหมดชั่วคราว'}</span>
-            </button>
-          </div>
-        </div>
-      `);
-
-      document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
-      document.querySelectorAll('[data-pick-size]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          selectedSize = btn.getAttribute('data-pick-size');
-          qty = 1;
-          renderSheet();
-        });
-      });
-      document.getElementById('modal-qty-minus')?.addEventListener('click', () => {
-        if (qty > 1) {
-          qty -= 1;
-          renderSheet();
-        }
-      });
-      document.getElementById('modal-qty-plus')?.addEventListener('click', () => {
-        if (qty < maxStock) {
-          qty += 1;
-          renderSheet();
+      const stockLbl = document.getElementById('pm-stock-label');
+      if (stockLbl) {
+        if (selectedSize) {
+          stockLbl.textContent = `ไซส์ ${selectedSize} เหลือ ${maxStock} คู่`;
+          stockLbl.className = `text-[11px] font-bold ${maxStock <= 2 ? 'text-amber-600' : 'text-emerald-600'}`;
         } else {
-          showToast(`สต็อกไซส์ ${selectedSize} มีเพียง ${maxStock} คู่`, 'warning');
+          stockLbl.textContent = 'สินค้าหมดทุกไซส์';
+          stockLbl.className = 'text-[11px] font-bold text-rose-600';
+        }
+      }
+
+      document.querySelectorAll('#pm-size-grid [data-pick-size]').forEach((btn) => {
+        const sz = btn.getAttribute('data-pick-size');
+        const sQty = Number(product.stock[sz]) || 0;
+        const disabled = sQty === 0;
+        const isSel = selectedSize === sz;
+        btn.className = `py-2 px-1 rounded-xl border text-center transition-colors duration-150 ${
+          disabled
+            ? 'bg-slate-50 border-slate-200 text-slate-300 cursor-not-allowed line-through'
+            : isSel
+            ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+            : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+        }`;
+        const sub = btn.querySelector('[data-size-sub]');
+        if (sub) {
+          sub.className = `text-[9px] mt-0.5 font-semibold ${disabled ? 'text-slate-300' : isSel ? 'text-emerald-300' : sQty <= 2 ? 'text-amber-600' : 'text-slate-400'}`;
         }
       });
-      document.getElementById('modal-add-to-cart')?.addEventListener('click', () => {
-        if (!selectedSize) return;
-        const existing = state.cart.find((c) => c.productId === product.id && c.size === selectedSize);
-        const currentInCart = existing ? existing.qty : 0;
-        if (currentInCart + qty > maxStock) {
-          showToast(`ใส่ตะกร้าเกินสต็อกคงเหลือ (เหลือ ${maxStock} คู่)`, 'warning');
-          return;
-        }
-        if (existing) {
-          existing.qty += qty;
-          existing.price = product.price;
-        } else {
-          state.cart.push({
-            productId: product.id,
-            name: product.name,
-            size: selectedSize,
-            qty,
-            price: product.price,
-            imageKey: product.imageKey,
-          });
-        }
-        saveState();
-        closeModal();
-        showToast(`เพิ่ม ${product.name} (ไซส์ ${selectedSize}) ลงตะกร้าแล้ว`);
-        render();
-      });
+
+      const qtyVal = document.getElementById('pm-qty-val');
+      if (qtyVal) qtyVal.textContent = String(qty);
+
+      const addBtn = document.getElementById('modal-add-to-cart');
+      const addText = document.getElementById('pm-add-text');
+      if (addBtn && addText) {
+        addBtn.disabled = !selectedSize;
+        addBtn.className = `mt-4 w-full py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition ${
+          !selectedSize
+            ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+            : 'bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-900/15'
+        }`;
+        addText.textContent = selectedSize ? `เพิ่มลงตะกร้า • ${formatTHB(product.price * qty)}` : 'สินค้าหมดชั่วคราว';
+      }
     }
 
-    renderSheet();
+    updateSheetUI();
+
+    document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+    document.querySelectorAll('#pm-size-grid [data-pick-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedSize = btn.getAttribute('data-pick-size');
+        qty = 1;
+        updateSheetUI();
+      });
+    });
+    document.getElementById('modal-qty-minus')?.addEventListener('click', () => {
+      if (qty > 1) { qty -= 1; updateSheetUI(); }
+    });
+    document.getElementById('modal-qty-plus')?.addEventListener('click', () => {
+      const maxStock = selectedSize ? Number(product.stock[selectedSize]) || 0 : 0;
+      if (qty < maxStock) { qty += 1; updateSheetUI(); }
+      else showToast(`สต็อกไซส์ ${selectedSize} มีเพียง ${maxStock} คู่`, 'warning');
+    });
+    document.getElementById('modal-add-to-cart')?.addEventListener('click', () => {
+      if (!selectedSize) return;
+      const maxStock = Number(product.stock[selectedSize]) || 0;
+      const existing = state.cart.find((c) => c.productId === product.id && c.size === selectedSize);
+      const currentInCart = existing ? existing.qty : 0;
+      if (currentInCart + qty > maxStock) {
+        showToast(`ใส่ตะกร้าเกินสต็อกคงเหลือ (เหลือ ${maxStock} คู่)`, 'warning');
+        return;
+      }
+      if (existing) {
+        existing.qty += qty;
+        existing.price = product.price;
+      } else {
+        state.cart.push({
+          productId: product.id,
+          name: product.name,
+          size: selectedSize,
+          qty,
+          price: product.price,
+          imageKey: product.imageKey,
+        });
+      }
+      saveState();
+      closeModal();
+      showToast(`เพิ่ม ${product.name} (ไซส์ ${selectedSize}) ลงตะกร้าแล้ว`);
+      render();
+    });
   }
 
   // ----------------- CUSTOMER: CART VIEW -----------------
@@ -1321,7 +1396,7 @@
             const livePrice = p ? p.price : item.price;
             const liveStock = p ? Number(p.stock[item.size]) || 0 : item.qty;
             return `<div class="bg-white rounded-2xl border border-slate-200/80 p-3 flex gap-3 shadow-sm">
-              <img src="${IMAGE_MAP[item.imageKey] || IMAGE_MAP.panda}" alt="${escapeHtml(item.name)}" class="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0" />
+              <img src="${getImageUrl(item.imageKey)}" alt="${escapeHtml(item.name)}" class="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0" />
               <div class="flex-1 min-w-0 flex flex-col justify-between">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
@@ -1707,7 +1782,7 @@
                 ${o.items
                   .map(
                     (it) => `<div class="flex items-center gap-2.5">
-                      <img src="${IMAGE_MAP[it.imageKey] || IMAGE_MAP.panda}" alt="${escapeHtml(it.name)}" class="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0" />
+                      <img src="${getImageUrl(it.imageKey)}" alt="${escapeHtml(it.name)}" class="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0" />
                       <div class="flex-1 min-w-0">
                         <p class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(it.name)}</p>
                         <p class="text-[10px] text-slate-500">ไซส์ ${escapeHtml(it.size)} × ${it.qty}</p>
@@ -1809,7 +1884,7 @@
                   .map(
                     (entry) => `<div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200/60">
                       <div class="flex items-center gap-2.5 min-w-0">
-                        <img src="${IMAGE_MAP[entry.product.imageKey] || IMAGE_MAP.panda}" alt="" class="w-9 h-9 rounded-lg object-cover bg-slate-200 shrink-0" />
+                        <img src="${getImageUrl(entry.product.imageKey)}" alt="" class="w-9 h-9 rounded-lg object-cover bg-slate-200 shrink-0" />
                         <div class="min-w-0">
                           <p class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(entry.product.name)}</p>
                           <p class="text-[10px] text-slate-500">ไซส์ EU ${entry.size}</p>
@@ -1923,7 +1998,7 @@
             const total = getProductTotalStock(p);
             return `<div class="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-sm">
               <div class="flex gap-3">
-                <img src="${IMAGE_MAP[p.imageKey] || IMAGE_MAP.panda}" alt="${escapeHtml(p.name)}" class="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0" />
+                <img src="${getImageUrl(p.imageKey)}" alt="${escapeHtml(p.name)}" class="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0" />
                 <div class="flex-1 min-w-0">
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
@@ -1991,7 +2066,7 @@
       <div class="p-4 overflow-y-auto max-h-[85dvh]">
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-2.5 min-w-0">
-            <img src="${IMAGE_MAP[p.imageKey] || IMAGE_MAP.panda}" alt="" class="w-10 h-10 rounded-xl object-cover bg-slate-100" />
+            <img src="${getImageUrl(p.imageKey)}" alt="" class="w-10 h-10 rounded-xl object-cover bg-slate-100" />
             <div class="min-w-0">
               <h3 class="text-sm font-extrabold text-slate-900 truncate">แก้ไขสินค้า</h3>
               <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.name)}</p>
@@ -2068,8 +2143,19 @@
         </div>
         <form id="add-product-form" class="space-y-3">
           <div>
-            <label class="block text-[11px] font-bold text-slate-700 mb-1.5">เลือกรูปสินค้า</label>
-            <div class="grid grid-cols-6 gap-1.5">
+            <label class="block text-[11px] font-bold text-slate-700 mb-1.5">รูปสินค้า (อัปโหลดจากเครื่อง หรือเลือกด้านล่าง)</label>
+            <div class="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 mb-2">
+              <img id="ap-preview" src="${getImageUrl(imgKey)}" alt="Preview" class="w-16 h-16 rounded-xl object-cover bg-white border border-slate-200 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <input id="ap-file" type="file" accept="image/*" class="hidden" />
+                <button type="button" id="ap-upload-btn" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <span>อัปโหลดรูปสินค้า</span>
+                </button>
+                <p id="ap-file-note" class="text-[10px] text-slate-400 mt-1 truncate">รองรับ JPG / PNG (ย่อขนาดอัตโนมัติ)</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-6 gap-1.5" id="img-picker">
               ${Object.keys(IMAGE_MAP)
                 .map(
                   (k) => `<button type="button" data-pick-img="${k}" class="aspect-square rounded-xl overflow-hidden border-2 transition ${k === imgKey ? 'border-indigo-600 ring-2 ring-indigo-200' : 'border-transparent'}">
@@ -2115,15 +2201,41 @@
     `);
 
     document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+    const fileInput = document.getElementById('ap-file');
+    const previewImg = document.getElementById('ap-preview');
+    const fileNote = document.getElementById('ap-file-note');
+
+    document.getElementById('ap-upload-btn')?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        if (fileNote) fileNote.textContent = 'กำลังย่อขนาดรูป...';
+        const dataUrl = await compressImageFile(file, 600, 0.78);
+        imgKey = dataUrl;
+        if (previewImg) previewImg.src = dataUrl;
+        if (fileNote) fileNote.textContent = `อัปโหลดแล้ว: ${file.name}`;
+        document.querySelectorAll('[data-pick-img]').forEach((b) => {
+          b.className = 'aspect-square rounded-xl overflow-hidden border-2 transition border-transparent';
+        });
+      } catch (err) {
+        if (fileNote) fileNote.textContent = 'อัปโหลดไม่สำเร็จ ลองไฟล์อื่น';
+        showToast('ไม่สามารถอ่านไฟล์รูปภาพได้', 'error');
+      }
+    });
+
     document.querySelectorAll('[data-pick-img]').forEach((btn) => {
       btn.addEventListener('click', () => {
         imgKey = btn.getAttribute('data-pick-img');
+        if (previewImg) previewImg.src = getImageUrl(imgKey);
+        if (fileNote) fileNote.textContent = 'เลือกรูปตัวอย่างแล้ว';
         document.querySelectorAll('[data-pick-img]').forEach((b) => {
           const active = b.getAttribute('data-pick-img') === imgKey;
           b.className = `aspect-square rounded-xl overflow-hidden border-2 transition ${active ? 'border-indigo-600 ring-2 ring-indigo-200' : 'border-transparent'}`;
         });
       });
     });
+
     document.getElementById('add-product-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const initQty = Math.max(0, Number(document.getElementById('ap-stock').value) || 0);
@@ -2329,24 +2441,6 @@
     refreshIcons();
   }
 
-  document.getElementById('role-customer')?.addEventListener('click', () => {
-    if (state.role !== 'customer') {
-      state.role = 'customer';
-      saveState();
-      render();
-    }
-  });
-  document.getElementById('role-owner')?.addEventListener('click', () => {
-    if (!ownerSession) {
-      openOwnerLoginModal();
-      return;
-    }
-    if (state.role !== 'owner') {
-      state.role = 'owner';
-      saveState();
-      render();
-    }
-  });
   document.getElementById('btn-account')?.addEventListener('click', () => openCustomerAuthModal('login'));
 
   // Initial render + connect to Supabase

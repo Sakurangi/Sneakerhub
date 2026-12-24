@@ -1,5 +1,13 @@
-const CACHE_NAME = 'sneakerhub-pwa-v1';
-const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json'];
+const CACHE_NAME = 'sneakerhub-pwa-v2';
+const ASSETS = [
+  '/',
+  '/index.html',
+  '/style.css',
+  '/app.js',
+  '/manifest.json',
+  '/assets/icon-192.png',
+  '/assets/icon-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -19,10 +27,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = event.request.url;
-  // ข้ามการแคช API ของ Supabase เพื่อให้อยู่ในโหมดเรียลไทม์เสมอ
-  if (url.includes('supabase.co') || event.request.method !== 'GET') {
-    return;
-  }
+  if (url.includes('supabase.co') || event.request.method !== 'GET') return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {

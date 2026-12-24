@@ -11,6 +11,7 @@
   let dbStatus = 'connecting'; // 'connecting' | 'connected' | 'fallback'
   let dbStatusMessage = 'กำลังเชื่อมต่อ Supabase...';
   let realtimeChannel = null;
+  let ownerSession = null;
 
   try {
     if (window.supabase && typeof window.supabase.createClient === 'function') {
@@ -511,6 +512,151 @@
     return list.sort((a, b) => a.qty - b.qty);
   }
 
+  // =========================================================
+  // Supabase Auth (Owner Login / Logout / Session Guard)
+  // =========================================================
+  async function initAuthSession() {
+    if (!sb || !sb.auth) return;
+    try {
+      const { data } = await sb.auth.getSession();
+      ownerSession = data && data.session ? data.session : null;
+      if (state.role === 'owner' && !ownerSession) {
+        state.role = 'customer';
+        saveState();
+        render();
+      }
+      sb.auth.onAuthStateChange((_event, session) => {
+        ownerSession = session || null;
+        if (!ownerSession && state.role === 'owner') {
+          state.role = 'customer';
+          saveState();
+          render();
+        }
+      });
+    } catch (e) {
+      ownerSession = null;
+    }
+  }
+
+  function openOwnerLoginModal() {
+    openModal(`
+      <div class="p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+              <i data-lucide="shield-lock" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">เข้าสู่ระบบเจ้าของร้าน</h3>
+              <p class="text-[11px] text-slate-500">ยืนยันตัวตนผ่าน Supabase Auth</p>
+            </div>
+          </div>
+          <button type="button" data-close-modal class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form id="owner-login-form" class="space-y-3">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">อีเมลเจ้าของร้าน</label>
+            <input id="login-email" type="email" required autocomplete="email" placeholder="owner@sneakerhub.com" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">รหัสผ่าน</label>
+            <div class="relative">
+              <input id="login-password" type="password" required autocomplete="current-password" placeholder="กรอกรหัสผ่าน" class="w-full pl-3 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500" />
+              <button type="button" id="toggle-login-pw" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" title="แสดง/ซ่อนรหัสผ่าน">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <div id="login-error-box" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700"></div>
+          <button type="submit" id="login-submit-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 transition">
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            <span>เข้าสู่ระบบหลังบ้าน</span>
+          </button>
+        </form>
+
+        <p class="text-[10px] text-slate-400 text-center mt-3 leading-relaxed">
+          สร้างบัญชีเจ้าของร้านได้ที่ Supabase Dashboard → Authentication → Users → Add user
+        </p>
+      </div>
+    `, false);
+
+    document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+    const pwInput = document.getElementById('login-password');
+    document.getElementById('toggle-login-pw')?.addEventListener('click', () => {
+      if (!pwInput) return;
+      pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('owner-login-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const errBox = document.getElementById('login-error-box');
+      const submitBtn = document.getElementById('login-submit-btn');
+
+      if (!sb || !sb.auth) {
+        if (errBox) {
+          errBox.textContent = 'ไม่สามารถเชื่อมต่อ Supabase Auth ได้ในขณะนี้';
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (errBox) errBox.classList.add('hidden');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span>กำลังตรวจสอบ...</span>';
+      }
+
+      try {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error || !data || !data.session) {
+          if (errBox) {
+            const msg = error && error.message ? error.message : 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+            errBox.textContent = msg.includes('Invalid login') ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' : msg;
+            errBox.classList.remove('hidden');
+          }
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i><span>เข้าสู่ระบบหลังบ้าน</span>';
+            refreshIcons();
+          }
+          return;
+        }
+        ownerSession = data.session;
+        state.role = 'owner';
+        saveState();
+        closeModal();
+        showToast('เข้าสู่ระบบเจ้าของร้านสำเร็จ');
+        render();
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = 'เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่';
+          errBox.classList.remove('hidden');
+        }
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i><span>เข้าสู่ระบบหลังบ้าน</span>';
+          refreshIcons();
+        }
+      }
+    });
+  }
+
+  async function ownerLogout() {
+    try {
+      if (sb && sb.auth) await sb.auth.signOut();
+    } catch (e) {}
+    ownerSession = null;
+    state.role = 'customer';
+    saveState();
+    showToast('ออกจากระบบเจ้าของร้านแล้ว');
+    render();
+  }
+
   function renderHeaderAndNav() {
     const roleCustomer = document.getElementById('role-customer');
     const roleOwner = document.getElementById('role-owner');
@@ -518,6 +664,11 @@
     const nav = document.getElementById('bottom-nav');
     renderDbStatusPill();
 
+    if (state.role === 'owner' && !ownerSession) {
+      state.role = 'customer';
+      saveState();
+      renderHeaderAndNav();
+    }
     if (state.role === 'customer') {
       roleCustomer.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-white text-slate-900 shadow-sm';
       roleOwner.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-500';
@@ -1310,9 +1461,15 @@
     const totalUnits = state.products.reduce((s, p) => s + getProductTotalStock(p), 0);
 
     container.innerHTML = `
-      <div class="mb-3">
-        <h2 class="text-sm font-extrabold text-slate-900">แดชบอร์ดสรุปภาพรวม</h2>
-        <p class="text-[11px] text-slate-500">อัปเดตสดจากคำสั่งซื้อและคลังสินค้า</p>
+      <div class="flex items-start justify-between gap-2 mb-3">
+        <div class="min-w-0">
+          <h2 class="text-sm font-extrabold text-slate-900">แดชบอร์ดสรุปภาพรวม</h2>
+          <p class="text-[11px] text-slate-500 truncate">${escapeHtml(ownerSession && ownerSession.user ? ownerSession.user.email : 'เจ้าของร้าน')}</p>
+        </div>
+        <button type="button" id="btn-owner-logout" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold transition">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          <span>ออกจากระบบ</span>
+        </button>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5 mb-3.5">
@@ -1392,6 +1549,7 @@
       </div>
     `;
 
+    document.getElementById('btn-owner-logout')?.addEventListener('click', ownerLogout);
     document.getElementById('dash-go-inv')?.addEventListener('click', () => {
       state.ownerTab = 'inventory';
       saveState();
@@ -1901,6 +2059,10 @@
     }
   });
   document.getElementById('role-owner')?.addEventListener('click', () => {
+    if (!ownerSession) {
+      openOwnerLoginModal();
+      return;
+    }
     if (state.role !== 'owner') {
       state.role = 'owner';
       saveState();
@@ -1911,5 +2073,6 @@
 
   // Initial render + connect to Supabase
   render();
+  initAuthSession();
   syncFromSupabase(false);
 })();

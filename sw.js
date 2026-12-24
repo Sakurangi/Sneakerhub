@@ -1,10 +1,11 @@
-const CACHE_NAME = 'sneakerhub-pwa-v2';
+const CACHE_NAME = 'sneakerhub-pwa-v6';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
   '/manifest.json',
+  '/assets/logo.png',
   '/assets/icon-192.png',
   '/assets/icon-512.png',
 ];

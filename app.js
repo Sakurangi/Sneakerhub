@@ -11,7 +11,37 @@
   let dbStatus = 'connecting'; // 'connecting' | 'connected' | 'fallback'
   let dbStatusMessage = 'กำลังเชื่อมต่อ Supabase...';
   let realtimeChannel = null;
+  let currentSession = null;
   let ownerSession = null;
+
+  function isOwnerUser(session) {
+    if (!session || !session.user) return false;
+    const role = session.user.user_metadata && session.user.user_metadata.role;
+    return role !== 'customer';
+  }
+
+  function getCustomerMeta() {
+    if (!currentSession || !currentSession.user) return { name: '', phone: '', email: '' };
+    const m = currentSession.user.user_metadata || {};
+    return {
+      name: m.full_name || '',
+      phone: m.phone || '',
+      email: currentSession.user.email || '',
+      id: currentSession.user.id || '',
+    };
+  }
+
+  function getCustomerOrders() {
+    if (!currentSession || !currentSession.user) return [];
+    const meta = getCustomerMeta();
+    const norm = (s) => String(s || '').trim().toLowerCase();
+    return state.orders.filter((o) => {
+      if (o.userId && meta.id && o.userId === meta.id) return true;
+      if (meta.phone && o.phone && norm(o.phone) === norm(meta.phone)) return true;
+      if (meta.name && o.customerName && norm(o.customerName) === norm(meta.name)) return true;
+      return false;
+    });
+  }
 
   try {
     if (window.supabase && typeof window.supabase.createClient === 'function') {
@@ -519,23 +549,201 @@
     if (!sb || !sb.auth) return;
     try {
       const { data } = await sb.auth.getSession();
-      ownerSession = data && data.session ? data.session : null;
+      currentSession = data && data.session ? data.session : null;
+      ownerSession = isOwnerUser(currentSession) ? currentSession : null;
       if (state.role === 'owner' && !ownerSession) {
         state.role = 'customer';
         saveState();
-        render();
       }
+      render();
       sb.auth.onAuthStateChange((_event, session) => {
-        ownerSession = session || null;
+        currentSession = session || null;
+        ownerSession = isOwnerUser(currentSession) ? currentSession : null;
         if (!ownerSession && state.role === 'owner') {
           state.role = 'customer';
           saveState();
-          render();
         }
+        renderHeaderAndNav();
+        refreshIcons();
       });
     } catch (e) {
       ownerSession = null;
     }
+  }
+
+  function openCustomerAuthModal(defaultTab = 'login') {
+    if (currentSession && currentSession.user) {
+      const meta = getCustomerMeta();
+      const myOrders = state.orders.filter((o) =>
+        (meta.phone && o.phone === meta.phone) || (meta.name && o.customerName === meta.name)
+      ).length;
+      openModal(`
+        <div class="p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-base font-extrabold text-slate-900">บัญชีของฉัน</h3>
+            <button type="button" data-close-modal class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 mb-3">
+            <div class="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center font-extrabold text-base shrink-0">
+              ${escapeHtml((meta.name || meta.email || 'U').charAt(0).toUpperCase())}
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(meta.name || 'สมาชิก SneakerHub')}</p>
+              <p class="text-[11px] text-slate-500 truncate">${escapeHtml(meta.email)}</p>
+              ${meta.phone ? `<p class="text-[10px] text-slate-400">${escapeHtml(meta.phone)}</p>` : ''}
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 mb-4 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+              <p class="text-[10px] text-slate-500">ตะกร้าสินค้า</p>
+              <p class="text-sm font-extrabold text-slate-900">${getCartCount()} คู่</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+              <p class="text-[10px] text-slate-500">คำสั่งซื้อของคุณ</p>
+              <p class="text-sm font-extrabold text-slate-900">${myOrders} รายการ</p>
+            </div>
+          </div>
+          <button type="button" id="btn-customer-logout" class="w-full py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span>ออกจากระบบ</span>
+          </button>
+        </div>
+      `, false);
+      document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+      document.getElementById('btn-customer-logout')?.addEventListener('click', async () => {
+        try { if (sb && sb.auth) await sb.auth.signOut(); } catch (e) {}
+        currentSession = null;
+        ownerSession = null;
+        state.role = 'customer';
+        saveState();
+        closeModal();
+        showToast('ออกจากระบบแล้ว');
+        render();
+      });
+      return;
+    }
+
+    let tab = defaultTab;
+    function drawAuth() {
+      const isLogin = tab === 'login';
+      openModal(`
+        <div class="p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">${isLogin ? 'เข้าสู่ระบบลูกค้า' : 'สมัครสมาชิกใหม่'}</h3>
+              <p class="text-[11px] text-slate-500">ซิงก์ข้อมูลชื่อและเบอร์โทรตอนสั่งซื้ออัตโนมัติ</p>
+            </div>
+            <button type="button" data-close-modal class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-3">
+            <button type="button" data-auth-tab="login" class="py-1.5 rounded-lg text-xs font-bold transition ${isLogin ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">เข้าสู่ระบบ</button>
+            <button type="button" data-auth-tab="signup" class="py-1.5 rounded-lg text-xs font-bold transition ${!isLogin ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">สมัครสมาชิก</button>
+          </div>
+
+          <form id="customer-auth-form" class="space-y-2.5">
+            ${!isLogin ? `
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">ชื่อ-นามสกุล *</label>
+                <input id="ca-name" type="text" required placeholder="เช่น สมชาย ใจดี" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">เบอร์โทรศัพท์ *</label>
+                <input id="ca-phone" type="tel" required placeholder="เช่น 081-234-5678" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+              </div>
+            ` : ''}
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">อีเมล *</label>
+              <input id="ca-email" type="email" required autocomplete="email" placeholder="you@example.com" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">รหัสผ่าน ${!isLogin ? '(อย่างน้อย 6 ตัวอักษร) *' : '*'}</label>
+              <input id="ca-password" type="password" required minlength="6" autocomplete="${isLogin ? 'current-password' : 'new-password'}" placeholder="••••••••" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+            </div>
+            <div id="ca-msg-box" class="hidden p-2.5 rounded-xl text-[11px] font-semibold"></div>
+            <button type="submit" id="ca-submit-btn" class="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-lg shadow-slate-900/15 transition">
+              ${isLogin ? 'เข้าสู่ระบบ' : 'สร้างบัญชีสมาชิก'}
+            </button>
+          </form>
+        </div>
+      `, false);
+
+      document.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+      document.querySelectorAll('[data-auth-tab]').forEach((b) => {
+        b.addEventListener('click', () => {
+          tab = b.getAttribute('data-auth-tab');
+          drawAuth();
+        });
+      });
+
+      document.getElementById('customer-auth-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('ca-email').value.trim();
+        const password = document.getElementById('ca-password').value;
+        const msgBox = document.getElementById('ca-msg-box');
+        const btn = document.getElementById('ca-submit-btn');
+
+        function showMsg(text, isErr = true) {
+          if (!msgBox) return;
+          msgBox.textContent = text;
+          msgBox.className = `p-2.5 rounded-xl text-[11px] font-semibold ${isErr ? 'bg-rose-50 border border-rose-200 text-rose-700' : 'bg-emerald-50 border border-emerald-200 text-emerald-700'}`;
+        }
+
+        if (!sb || !sb.auth) {
+          showMsg('ไม่สามารถเชื่อมต่อ Supabase Auth ได้ในขณะนี้');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'กำลังดำเนินการ...'; }
+
+        try {
+          if (isLogin) {
+            const { data, error } = await sb.auth.signInWithPassword({ email, password });
+            if (error || !data || !data.session) {
+              const m = error && error.message ? error.message : 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+              showMsg(m.includes('Invalid login') ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' : m.includes('Email not confirmed') ? 'กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ' : m);
+              if (btn) { btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ'; }
+              return;
+            }
+            currentSession = data.session;
+            ownerSession = isOwnerUser(currentSession) ? currentSession : null;
+            closeModal();
+            showToast('เข้าสู่ระบบสำเร็จ ยินดีต้อนรับครับ');
+            render();
+          } else {
+            const full_name = document.getElementById('ca-name').value.trim();
+            const phone = document.getElementById('ca-phone').value.trim();
+            const { data, error } = await sb.auth.signUp({
+              email,
+              password,
+              options: { data: { role: 'customer', full_name, phone } },
+            });
+            if (error) {
+              showMsg(error.message.includes('already registered') ? 'อีเมลนี้ถูกสมัครใช้งานแล้ว' : error.message);
+              if (btn) { btn.disabled = false; btn.textContent = 'สร้างบัญชีสมาชิก'; }
+              return;
+            }
+            if (data && data.session) {
+              currentSession = data.session;
+              ownerSession = null;
+              closeModal();
+              showToast('สมัครสมาชิกและเข้าสู่ระบบสำเร็จ');
+              render();
+            } else {
+              showMsg('สมัครสมาชิกสำเร็จ! กรุณาเช็กอีเมลเพื่อกดยืนยันบัญชีก่อนเข้าสู่ระบบ', false);
+              if (btn) { btn.disabled = false; btn.textContent = 'สร้างบัญชีสมาชิก'; }
+            }
+          }
+        } catch (err) {
+          showMsg('เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
+          if (btn) { btn.disabled = false; btn.textContent = isLogin ? 'เข้าสู่ระบบ' : 'สร้างบัญชีสมาชิก'; }
+        }
+      });
+    }
+    drawAuth();
   }
 
   function openOwnerLoginModal() {
@@ -626,6 +834,19 @@
           }
           return;
         }
+        if (!isOwnerUser(data.session)) {
+          if (errBox) {
+            errBox.textContent = 'บัญชีนี้เป็นบัญชีลูกค้า ไม่ใช่บัญชีเจ้าของร้าน';
+            errBox.classList.remove('hidden');
+          }
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i><span>เข้าสู่ระบบหลังบ้าน</span>';
+            refreshIcons();
+          }
+          return;
+        }
+        currentSession = data.session;
         ownerSession = data.session;
         state.role = 'owner';
         saveState();
@@ -650,6 +871,7 @@
     try {
       if (sb && sb.auth) await sb.auth.signOut();
     } catch (e) {}
+    currentSession = null;
     ownerSession = null;
     state.role = 'customer';
     saveState();
@@ -670,12 +892,24 @@
       renderHeaderAndNav();
     }
     if (state.role === 'customer') {
+      const accBtn = document.getElementById('btn-account');
+      const accLbl = document.getElementById('btn-account-label');
+      if (accBtn && accLbl) {
+        if (currentSession && currentSession.user) {
+          const meta = getCustomerMeta();
+          accBtn.className = 'flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-bold transition';
+          accLbl.textContent = (meta.name || meta.email.split('@')[0] || 'บัญชี').split(' ')[0];
+        } else {
+          accBtn.className = 'flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition';
+          accLbl.textContent = 'เข้าสู่ระบบ';
+        }
+      }
       roleCustomer.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-white text-slate-900 shadow-sm';
       roleOwner.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition text-slate-500';
       subtitle.textContent = 'สนีกเกอร์ ฮับ • โหมดลูกค้า';
 
       const cartCount = getCartCount();
-      const activeOrders = state.orders.filter((o) => o.status !== 'completed').length;
+      const activeOrders = getCustomerOrders().filter((o) => o.status !== 'completed').length;
       const items = [
         { id: 'shop', label: 'เลือกรองเท้า', icon: 'search' },
         { id: 'cart', label: 'ตะกร้า', icon: 'shopping-bag', badge: cartCount, badgeColor: 'bg-amber-500' },
@@ -1221,11 +1455,11 @@
           <form id="checkout-form" class="space-y-3">
             <div>
               <label class="block text-[11px] font-bold text-slate-700 mb-1">ชื่อ-นามสกุลผู้รับ *</label>
-              <input id="co-name" required type="text" placeholder="เช่น สมชาย ใจดี" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+              <input id="co-name" required type="text" value="${escapeHtml(getCustomerMeta().name)}" placeholder="เช่น สมชาย ใจดี" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
             </div>
             <div>
               <label class="block text-[11px] font-bold text-slate-700 mb-1">เบอร์โทรศัพท์ *</label>
-              <input id="co-phone" required type="tel" placeholder="เช่น 081-234-5678" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
+              <input id="co-phone" required type="tel" value="${escapeHtml(getCustomerMeta().phone)}" placeholder="เช่น 081-234-5678" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-slate-900" />
             </div>
             ${
               state.deliveryType === 'delivery'
@@ -1327,6 +1561,7 @@
         const orderId = 'SH-' + String(now.getFullYear()).slice(-2) + String(now.getMonth() + 1).padStart(2, '0') + String(Math.floor(10 + Math.random() * 89)) + '-' + String(now.getSeconds()).padStart(2, '0');
         const newOrder = {
           id: orderId,
+          userId: currentSession && currentSession.user ? currentSession.user.id : null,
           createdAt: formatThaiDateTime(now.toISOString()),
           customerName,
           phone,
@@ -1383,13 +1618,56 @@
 
   // ----------------- CUSTOMER: ORDER TRACKING -----------------
   function renderCustomerOrders(container) {
+    if (!currentSession || !currentSession.user) {
+      container.innerHTML = `
+        <div class="bg-white rounded-3xl border border-slate-200/80 p-8 text-center mt-4 shadow-sm">
+          <div class="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
+            <i data-lucide="user-check" class="w-8 h-8"></i>
+          </div>
+          <h2 class="text-sm font-extrabold text-slate-800">เข้าสู่ระบบเพื่อดูคำสั่งซื้อของคุณ</h2>
+          <p class="text-xs text-slate-400 mt-1">ระบบจะแสดงเฉพาะออเดอร์ของบัญชีที่ล็อกอินอยู่เท่านั้น</p>
+          <button type="button" id="orders-login-btn" class="mt-4 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition">
+            เข้าสู่ระบบ / สมัครสมาชิก
+          </button>
+        </div>
+      `;
+      document.getElementById('orders-login-btn')?.addEventListener('click', () => openCustomerAuthModal('login'));
+      refreshIcons();
+      return;
+    }
+    const myOrders = getCustomerOrders();
+    if (myOrders.length === 0) {
+      container.innerHTML = `
+        <div class="mb-3">
+          <h2 class="text-sm font-extrabold text-slate-900">ติดตามสถานะคำสั่งซื้อ (0)</h2>
+          <p class="text-[11px] text-slate-500">บัญชี: ${escapeHtml(getCustomerMeta().name || getCustomerMeta().email)}</p>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-sm">
+          <div class="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
+            <i data-lucide="package-open" class="w-7 h-7"></i>
+          </div>
+          <h3 class="text-sm font-extrabold text-slate-800">ยังไม่มีคำสั่งซื้อในบัญชีนี้</h3>
+          <p class="text-xs text-slate-400 mt-1">เมื่อสั่งซื้อแล้ว สถานะออเดอร์จะแสดงที่นี่ทันที</p>
+          <button type="button" id="orders-go-shop-btn" class="mt-4 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition">
+            ไปเลือกรองเท้า
+          </button>
+        </div>
+      `;
+      document.getElementById('orders-go-shop-btn')?.addEventListener('click', () => {
+        state.customerTab = 'shop';
+        saveState();
+        render();
+      });
+      refreshIcons();
+      return;
+    }
     container.innerHTML = `
       <div class="mb-3">
-        <h2 class="text-sm font-extrabold text-slate-900">ติดตามสถานะคำสั่งซื้อ (${state.orders.length})</h2>
+        <h2 class="text-sm font-extrabold text-slate-900">ติดตามสถานะคำสั่งซื้อ (${myOrders.length})</h2>
         <p class="text-[11px] text-slate-500">สถานะจะอัปเดตทันทีเมื่อเจ้าของร้านเปลี่ยนสถานะ</p>
       </div>
       <div class="space-y-3 pb-4">
-        ${state.orders
+        ${myOrders
           .map((o) => {
             const meta = STATUS_META[o.status] || STATUS_META.pending;
             const steps = [
@@ -2069,7 +2347,7 @@
       render();
     }
   });
-  document.getElementById('btn-install-pwa')?.addEventListener('click', openInstallModal);
+  document.getElementById('btn-account')?.addEventListener('click', () => openCustomerAuthModal('login'));
 
   // Initial render + connect to Supabase
   render();
